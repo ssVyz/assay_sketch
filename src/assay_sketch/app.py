@@ -1,0 +1,180 @@
+"""Streamlit GUI for assay-sketch.
+
+Run via ``uv run main.py`` (which launches ``streamlit run`` on this module).
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Allow running as a bare script (streamlit executes the file directly).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import streamlit as st
+
+from assay_sketch import __version__
+from assay_sketch.analysis import CATEGORIES, CATEGORY_LABELS, Oligo, run_analysis
+from assay_sketch.io_utils import (
+    parse_fasta_text,
+    parse_reference_fasta,
+    validate_oligos,
+)
+from assay_sketch.render import (
+    DEFAULT_PALETTE,
+    RenderOptions,
+    figure_bytes,
+    render_figure,
+)
+
+st.set_page_config(page_title="assay-sketch", layout="wide")
+
+
+# --- example prefilled inputs -------------------------------------------------
+EXAMPLE = {
+    "forward": ">Tgt-fwd1\nATCCCGATATTTACCC\n>Tgt-fwd2\nGACCCGTAGGAGC",
+    "reverse": ">Tgt-rev1\nGGATCCGTAACTGGCAACGT",
+    "probe": ">Tgt-probe1\nTGGTAGGGCGTAGGTAT",
+}
+
+
+def _collect_oligos() -> tuple[list[Oligo], list[str]]:
+    oligos: list[Oligo] = []
+    errors: list[str] = []
+    for cat in CATEGORIES:
+        text = st.session_state.get(f"oligo_{cat}", "")
+        records = parse_fasta_text(text)
+        errors.extend(f"[{CATEGORY_LABELS[cat]}] {e}" for e in validate_oligos(records))
+        for rec in records:
+            oligos.append(Oligo(name=rec.name, seq=rec.seq, category=cat))
+    names = [o.name for o in oligos]
+    dupes = {n for n in names if names.count(n) > 1}
+    if dupes:
+        errors.append(f"Oligo names must be unique across all categories: {', '.join(sorted(dupes))}")
+    return oligos, errors
+
+
+def main() -> None:
+    st.title("🧬 assay-sketch")
+    st.caption(
+        f"v{__version__} — visualize primer & probe binding sites on a reference set"
+    )
+
+    # ---------------- Inputs ----------------
+    st.header("1 · Inputs")
+
+    if st.button("Load example oligos"):
+        for cat in CATEGORIES:
+            st.session_state[f"oligo_{cat}"] = EXAMPLE[cat]
+
+    cols = st.columns(3)
+    for col, cat in zip(cols, CATEGORIES):
+        with col:
+            st.text_area(
+                f"{CATEGORY_LABELS[cat]}s (FASTA)",
+                key=f"oligo_{cat}",
+                height=160,
+                placeholder=">name\nACGT...",
+            )
+
+    uploaded = st.file_uploader(
+        "Reference sequences (FASTA)", type=["fasta", "fa", "fna", "txt"]
+    )
+
+    # ---------------- Settings ----------------
+    st.header("2 · Settings")
+    s1, s2, s3 = st.columns(3)
+    with s1:
+        flank = st.slider("Flank size (bases shown either side)", 0, 40, 10)
+    with s2:
+        max_gap = st.slider("Max gap before splitting panels (columns)", 5, 200, 40)
+    with s3:
+        dpi = st.select_slider("Export DPI", [100, 150, 200, 300, 600], value=300)
+    title = st.text_input("Figure title (optional)", "")
+
+    oligos, errors = _collect_oligos()
+
+    # ---------------- Colours ----------------
+    if oligos:
+        with st.expander("Highlight colours", expanded=False):
+            color_cols = st.columns(min(4, len(oligos)))
+            for i, o in enumerate(oligos):
+                default = DEFAULT_PALETTE[i % len(DEFAULT_PALETTE)]
+                with color_cols[i % len(color_cols)]:
+                    st.color_picker(o.name, default, key=f"color_{o.name}")
+
+    # ---------------- Run ----------------
+    st.header("3 · Analyse")
+    if errors:
+        for e in errors:
+            st.error(e)
+
+    run = st.button("Run analysis", type="primary", disabled=bool(errors) or not oligos)
+
+    if run:
+        if uploaded is None:
+            st.warning("Please upload a reference FASTA file first.")
+            return
+        references = parse_reference_fasta(uploaded.getvalue())
+        if not references:
+            st.error("No sequences found in the uploaded reference file.")
+            return
+        with st.spinner(f"Searching {len(references)} references for {len(oligos)} oligos…"):
+            analysis = run_analysis(oligos, references, flank=flank)
+        st.session_state["analysis"] = analysis
+        st.session_state["render_cfg"] = {
+            "flank": flank,
+            "max_gap": max_gap,
+            "dpi": dpi,
+            "title": title,
+        }
+
+    # ---------------- Results ----------------
+    analysis = st.session_state.get("analysis")
+    if analysis is None:
+        st.info("Enter oligos, upload a reference FASTA, then run the analysis.")
+        return
+
+    st.header("4 · Results")
+    st.write(f"Analysed **{analysis.n_references}** reference sequences.")
+
+    # Coverage summary.
+    rows = []
+    for cat in CATEGORIES:
+        ca = analysis.categories[cat]
+        for r in ca.results:
+            rows.append({
+                "Category": CATEGORY_LABELS[cat],
+                "Oligo": r.oligo.name + (" (rev)" if r.oligo.is_reverse else ""),
+                "Perfect match": f"{r.n_match}/{r.n_total}",
+                "% of set": f"{r.pct_match:.1f}%",
+            })
+    if rows:
+        st.dataframe(rows, use_container_width=True, hide_index=True)
+
+    overrides = {o.name: st.session_state.get(f"color_{o.name}") for o in oligos}
+    cfg = st.session_state.get("render_cfg", {})
+    opts = RenderOptions(
+        colors={k: v for k, v in overrides.items() if v},
+        title=cfg.get("title", ""),
+    )
+    fig = render_figure(analysis, opts, max_gap=cfg.get("max_gap", 40))
+
+    st.pyplot(fig, use_container_width=True)
+
+    # Downloads.
+    st.subheader("Export")
+    d1, d2, d3 = st.columns(3)
+    dpi = cfg.get("dpi", 300)
+    with d1:
+        st.download_button("Download PNG", figure_bytes(fig, "png", dpi),
+                           file_name="assay_sketch.png", mime="image/png")
+    with d2:
+        st.download_button("Download SVG", figure_bytes(fig, "svg", dpi),
+                           file_name="assay_sketch.svg", mime="image/svg+xml")
+    with d3:
+        st.download_button("Download PDF", figure_bytes(fig, "pdf", dpi),
+                           file_name="assay_sketch.pdf", mime="application/pdf")
+
+
+main()

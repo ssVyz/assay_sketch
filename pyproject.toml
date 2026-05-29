@@ -1,7 +1,11 @@
 [project]
 name = "assay-sketch"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.1.1"
+description = "Visualize primer & probe binding sites on reference sequence sets"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "biopython>=1.87",
+    "matplotlib>=3.10.9",
+    "streamlit>=1.58.0",
+]
