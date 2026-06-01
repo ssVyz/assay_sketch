@@ -15,12 +15,15 @@ The pipeline (see ``program_instructions.md``):
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .io_utils import FastaRecord
 from .iupac import collapse_bases, oligo_to_regex, reverse_complement
 
-CATEGORIES = ("forward", "reverse", "probe")
+# Ordered to mirror the real assay layout (5'->3'): forward primer, then the
+# probe, then the reverse primer.
+CATEGORIES = ("forward", "probe", "reverse")
 CATEGORY_LABELS = {
     "forward": "Forward primer",
     "reverse": "Reverse primer",
@@ -81,23 +84,54 @@ def find_matches(search_seq: str, references: list[FastaRecord]) -> dict[str, li
     return hits
 
 
+def consensus_window(
+    oligo: Oligo,
+    references_by_name: dict[str, FastaRecord],
+    match_start: dict[str, int],
+    left: int,
+    right: int,
+) -> str:
+    """Build a consensus line with exactly ``left``/``right`` flank columns.
+
+    Flank columns collapse the observed reference bases into IUPAC codes;
+    binding columns use the oligo's forward-strand sequence verbatim. Columns
+    that fall past a reference's ends contribute nothing and render as ``-``.
+    """
+    display = oligo.display_seq
+    blen = len(display)
+
+    left_cols: list[set[str]] = [set() for _ in range(left)]
+    right_cols: list[set[str]] = [set() for _ in range(right)]
+    for name, start in match_start.items():
+        seq = references_by_name[name].seq
+        for i in range(left):
+            pos = start - left + i
+            if 0 <= pos < len(seq):
+                left_cols[i].add(seq[pos])
+        for i in range(right):
+            pos = start + blen + i
+            if 0 <= pos < len(seq):
+                right_cols[i].add(seq[pos])
+
+    left_str = "".join(collapse_bases(c) for c in left_cols)
+    right_str = "".join(collapse_bases(c) for c in right_cols)
+    return left_str + display + right_str
+
+
 def build_consensus(
     oligo: Oligo,
     references_by_name: dict[str, FastaRecord],
     match_start: dict[str, int],
     flank: int,
 ) -> tuple[str, int, int]:
-    """Build the per-oligo consensus window.
+    """Build the per-oligo base consensus window.
 
-    Returns ``(consensus, binding_start, left_flank)``. Flank columns collapse
-    the observed reference bases into IUPAC codes; binding columns use the
-    oligo's forward-strand sequence verbatim.
+    Returns ``(consensus, binding_start, left_flank)``. The flank is capped at
+    ``flank`` and clipped to the bases actually available across matches, so a
+    standalone oligo never shows ``-`` padding at the sequence ends.
     """
-    display = oligo.display_seq
-    blen = len(display)
+    blen = len(oligo.display_seq)
 
-    # Determine the largest left/right flank actually available across matches
-    # (clipped at sequence ends), capped at `flank`.
     left = flank
     right = flank
     for name, start in match_start.items():
@@ -107,19 +141,7 @@ def build_consensus(
     left = max(left, 0)
     right = max(right, 0)
 
-    # Collect observed bases per flank column.
-    left_cols: list[set[str]] = [set() for _ in range(left)]
-    right_cols: list[set[str]] = [set() for _ in range(right)]
-    for name, start in match_start.items():
-        seq = references_by_name[name].seq
-        for i in range(left):
-            left_cols[i].add(seq[start - left + i])
-        for i in range(right):
-            right_cols[i].add(seq[start + blen + i])
-
-    left_str = "".join(collapse_bases(c) for c in left_cols)
-    right_str = "".join(collapse_bases(c) for c in right_cols)
-    consensus = left_str + display + right_str
+    consensus = consensus_window(oligo, references_by_name, match_start, left, right)
     return consensus, left, left
 
 
@@ -127,8 +149,11 @@ def analyze_category(
     oligos: list[Oligo],
     references: list[FastaRecord],
     flank: int,
+    references_by_name: dict[str, FastaRecord] | None = None,
+    on_oligo: Callable[[], None] | None = None,
 ) -> list[OligoResult]:
-    references_by_name = {r.name: r for r in references}
+    if references_by_name is None:
+        references_by_name = {r.name: r for r in references}
     n_total = len(references)
     results: list[OligoResult] = []
     for oligo in oligos:
@@ -148,6 +173,8 @@ def analyze_category(
             res.binding_start = binding_start
             res.left_flank = left
         results.append(res)
+        if on_oligo is not None:
+            on_oligo()
     return results
 
 
@@ -167,23 +194,42 @@ class CategoryAnalysis:
 class AnalysisResult:
     categories: dict[str, CategoryAnalysis]
     n_references: int
+    references_by_name: dict[str, FastaRecord] = field(default_factory=dict)
 
 
 def run_analysis(
     oligos: list[Oligo],
     references: list[FastaRecord],
     flank: int = 10,
+    progress: Callable[[int, int], None] | None = None,
 ) -> AnalysisResult:
-    """Run the full analysis across all categories."""
+    """Run the full analysis across all categories.
+
+    ``progress`` is an optional callback invoked as ``progress(done, total)``
+    after each oligo is searched, so callers can drive a real progress bar.
+    """
     by_cat: dict[str, list[Oligo]] = {c: [] for c in CATEGORIES}
     for o in oligos:
         by_cat[o.category].append(o)
 
+    references_by_name = {r.name: r for r in references}
     n_total = len(references)
+    total_oligos = len(oligos)
+    done = 0
+
+    def _on_oligo() -> None:
+        nonlocal done
+        done += 1
+        if progress is not None:
+            progress(done, total_oligos)
+
     categories: dict[str, CategoryAnalysis] = {}
     for cat in CATEGORIES:
         cat_oligos = by_cat[cat]
-        results = analyze_category(cat_oligos, references, flank)
+        results = analyze_category(
+            cat_oligos, references, flank,
+            references_by_name=references_by_name, on_oligo=_on_oligo,
+        )
         covered: set[str] = set()
         for r in results:
             covered.update(r.match_start.keys())
@@ -194,4 +240,8 @@ def run_analysis(
             n_total=n_total,
             n_uncovered=n_uncovered,
         )
-    return AnalysisResult(categories=categories, n_references=n_total)
+    return AnalysisResult(
+        categories=categories,
+        n_references=n_total,
+        references_by_name=references_by_name,
+    )

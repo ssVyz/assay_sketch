@@ -13,7 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from statistics import median
 
-from .analysis import OligoResult
+from .analysis import OligoResult, consensus_window
+from .io_utils import FastaRecord
 
 
 @dataclass
@@ -64,11 +65,19 @@ def _connected_components(results: list[OligoResult]) -> list[list[int]]:
     return list(groups.values())
 
 
-def layout_category(results: list[OligoResult], max_gap: int = 40) -> list[SubPanel]:
+def layout_category(
+    results: list[OligoResult],
+    max_gap: int = 40,
+    references_by_name: dict[str, FastaRecord] | None = None,
+) -> list[SubPanel]:
     """Lay out one category's oligos into sub-panels.
 
     ``max_gap`` is the number of intervening columns between two oligo windows
     above which they are split into separate sub-panels.
+
+    When ``references_by_name`` is given, every oligo sharing a sub-panel has
+    its consensus stretched to span the whole panel, so all rows in a block
+    display the same coordinate range (see :func:`stretch_panel`).
     """
     matched = [r for r in results if r.match_start]
     if not matched:
@@ -114,6 +123,10 @@ def layout_category(results: list[OligoResult], max_gap: int = 40) -> list[SubPa
         if current:
             panels.append(_normalise(current))
 
+    if references_by_name is not None:
+        for panel in panels:
+            stretch_panel(panel, references_by_name)
+
     return panels
 
 
@@ -124,3 +137,26 @@ def _normalise(placed: list[PlacedOligo]) -> SubPanel:
         p.x -= base
     placed.sort(key=lambda p: p.x)
     return SubPanel(placed=placed)
+
+
+def stretch_panel(
+    panel: SubPanel, references_by_name: dict[str, FastaRecord]
+) -> None:
+    """Extend every oligo in ``panel`` so its consensus spans the full panel.
+
+    Each oligo keeps its binding column but its flanks grow (left and right) to
+    cover the panel's whole coordinate range, rebuilding the consensus from the
+    reference bases. Columns past a reference's ends render as ``-``. For a
+    single-oligo panel this reproduces the original window unchanged.
+    """
+    width = panel.width
+    for p in panel.placed:
+        res = p.result
+        binding_col = p.x + res.left_flank
+        left = binding_col
+        right = width - binding_col - res.binding_len
+        res.consensus = consensus_window(
+            res.oligo, references_by_name, res.match_start, left, right
+        )
+        res.left_flank = left
+        p.x = 0

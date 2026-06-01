@@ -94,7 +94,10 @@ def _build_frames(analysis: AnalysisResult, max_gap: int) -> list[_Frame]:
     frames: list[_Frame] = []
     for cat in CATEGORIES:
         results = analysis.categories[cat].results
-        panels = layout_category(results, max_gap=max_gap)
+        panels = layout_category(
+            results, max_gap=max_gap,
+            references_by_name=analysis.references_by_name,
+        )
         seq_width = max((p.width for p in panels), default=1)
         n_lines = 0
         for p in panels:

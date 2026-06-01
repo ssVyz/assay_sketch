@@ -20,12 +20,15 @@ from assay_sketch.io_utils import (
     parse_reference_fasta,
     validate_oligos,
 )
+from assay_sketch.excel import workbook_bytes
 from assay_sketch.render import (
     DEFAULT_PALETTE,
     RenderOptions,
     figure_bytes,
     render_figure,
 )
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 st.set_page_config(page_title="assay-sketch", layout="wide")
 
@@ -119,8 +122,16 @@ def main() -> None:
         if not references:
             st.error("No sequences found in the uploaded reference file.")
             return
-        with st.spinner(f"Searching {len(references)} references for {len(oligos)} oligos…"):
-            analysis = run_analysis(oligos, references, flank=flank)
+        progress = st.progress(0.0, text=f"Searching {len(references)} references…")
+
+        def _on_progress(done: int, total: int) -> None:
+            frac = done / total if total else 1.0
+            progress.progress(
+                frac, text=f"Searching {len(references)} references… ({done}/{total} oligos)"
+            )
+
+        analysis = run_analysis(oligos, references, flank=flank, progress=_on_progress)
+        progress.empty()
         st.session_state["analysis"] = analysis
         st.session_state["render_cfg"] = {
             "flank": flank,
@@ -164,8 +175,9 @@ def main() -> None:
 
     # Downloads.
     st.subheader("Export")
-    d1, d2, d3 = st.columns(3)
+    d1, d2, d3, d4 = st.columns(4)
     dpi = cfg.get("dpi", 300)
+    max_gap = cfg.get("max_gap", 40)
     with d1:
         st.download_button("Download PNG", figure_bytes(fig, "png", dpi),
                            file_name="assay_sketch.png", mime="image/png")
@@ -175,6 +187,10 @@ def main() -> None:
     with d3:
         st.download_button("Download PDF", figure_bytes(fig, "pdf", dpi),
                            file_name="assay_sketch.pdf", mime="application/pdf")
+    with d4:
+        st.download_button("Download Excel",
+                           workbook_bytes(analysis, opts, max_gap=max_gap),
+                           file_name="assay_sketch.xlsx", mime=XLSX_MIME)
 
 
 main()
