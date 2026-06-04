@@ -23,6 +23,8 @@ from assay_sketch.io_utils import (
 from assay_sketch.excel import workbook_bytes
 from assay_sketch.render import (
     DEFAULT_PALETTE,
+    DISPLAY_CONSENSUS,
+    DISPLAY_REPRESENTATIVE,
     RenderOptions,
     figure_bytes,
     render_figure,
@@ -94,6 +96,20 @@ def main() -> None:
     with s3:
         dpi = st.select_slider("Export DPI", [100, 150, 200, 300, 600], value=300)
     title = st.text_input("Figure title (optional)", "")
+    display_mode = st.radio(
+        "Template sequence display",
+        [DISPLAY_CONSENSUS, DISPLAY_REPRESENTATIVE],
+        format_func=lambda m: {
+            DISPLAY_CONSENSUS: "Consensus across matches (IUPAC codes in flanks, % of set)",
+            DISPLAY_REPRESENTATIVE: "Single representative sequence (labelled by accession)",
+        }[m],
+        horizontal=True,
+        help=(
+            "Consensus folds every matching reference into one line with IUPAC "
+            "ambiguity codes. Representative instead shows one real matching "
+            "sequence verbatim, labelled by its accession (no coverage %)."
+        ),
+    )
 
     oligos, errors = _collect_oligos()
 
@@ -168,6 +184,7 @@ def main() -> None:
     opts = RenderOptions(
         colors={k: v for k, v in overrides.items() if v},
         title=cfg.get("title", ""),
+        sequence_display=display_mode,
     )
     fig = render_figure(analysis, opts, max_gap=cfg.get("max_gap", 40))
 

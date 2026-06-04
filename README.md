@@ -25,11 +25,17 @@ This launches the Streamlit GUI in your browser.
   position.
 - **Reverse primers** are searched as their reverse complement so all hits live
   in one forward-strand coordinate frame; they are flagged with a `◄` marker.
-- **One row per oligo.** The binding region shows the oligo itself; the flanking
-  context is a consensus across all matching references, with variable positions
-  collapsed into IUPAC ambiguity codes.
-- **Coverage** is shown per oligo (`% of set`) and per category (`% not
-  covered` — references with no perfect match to any oligo in that category).
+- **One row per oligo.** The binding region shows the oligo itself; below it is
+  a template row in one of two display modes:
+  - **Consensus** (default) — a consensus across all matching references, with
+    variable flank positions collapsed into IUPAC ambiguity codes, labelled with
+    the oligo's `% of set` coverage.
+  - **Representative** — a single real matching reference shown verbatim (flanks
+    and binding region alike), labelled with that sequence's accession. The
+    coverage percentage is omitted per oligo in this mode.
+- **Coverage** is shown per oligo (`% of set`, in consensus mode) and per
+  category (`% not covered` — references with no perfect match to any oligo in
+  that category).
 - **Layout.** Oligos that co-occur in references are aligned on a shared axis;
   oligos at distant loci are split into separate sub-panels.
 

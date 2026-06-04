@@ -1,6 +1,6 @@
 [project]
 name = "assay-sketch"
-version = "0.1.3"
+version = "0.1.4"
 description = "Visualize primer & probe binding sites on reference sequence sets"
 readme = "README.md"
 requires-python = ">=3.12"

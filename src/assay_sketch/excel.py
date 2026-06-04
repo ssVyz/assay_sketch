@@ -4,10 +4,13 @@ The layout echoes the matplotlib figure (``render.py``) but adapts it to a
 spreadsheet, which is more practical than a pixel-perfect copy:
 
 * Sheet **Sketch** — categories stacked vertically (forward → probe → reverse).
-  Each oligo is one row: name + "% of set" in the left gutter, then the
-  consensus laid out one base per cell. The binding region is filled with the
-  oligo's highlight colour (blended toward white to mimic the figure's alpha),
-  so oligos sharing a block line up column-for-column just like the image.
+  Each oligo is one row: name + a gutter label in the left columns, then the
+  template sequence laid out one base per cell. The label and sequence follow
+  ``options.sequence_display``: either "% of set" + the IUPAC consensus, or a
+  representative reference's accession + that sequence shown verbatim. The
+  binding region is filled with the oligo's highlight colour (blended toward
+  white to mimic the figure's alpha), so oligos sharing a block line up
+  column-for-column just like the image.
 * Sheet **Coverage** — the per-oligo numeric summary table.
 
 Reverse primers carry the same ``◄`` marker used in the figure.
@@ -24,7 +27,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from .analysis import CATEGORIES, CATEGORY_LABELS, AnalysisResult
 from .layout import layout_category
-from .render import RenderOptions, assign_colors
+from .render import DISPLAY_REPRESENTATIVE, RenderOptions, assign_colors
 
 MONO = "Consolas"  # widely available monospace on the typical target machines
 SEQ_COL0 = 3  # first sequence column (A = name gutter, B = coverage)
@@ -56,6 +59,8 @@ def _build_sketch(ws: Worksheet, analysis: AnalysisResult, colors: dict[str, str
     row = 1
     max_col = SEQ_COL0
     longest_name = len("Reverse primer")
+    representative = options.sequence_display == DISPLAY_REPRESENTATIVE
+    longest_label = 0 if representative else len("100.0% of set")
 
     if options.title:
         c = ws.cell(row, 1, options.title)
@@ -81,13 +86,21 @@ def _build_sketch(ws: Worksheet, analysis: AnalysisResult, colors: dict[str, str
                 name = res.oligo.name + (" ◄" if res.oligo.is_reverse else "")
                 longest_name = max(longest_name, len(name))
 
+                if representative:
+                    label = res.representative_name
+                    seq = res.representative_seq
+                else:
+                    label = f"{res.pct_match:.1f}% of set"
+                    seq = res.consensus
+                longest_label = max(longest_label, len(label))
+
                 ws.cell(row, 1, name).font = Font(bold=True, color=argb)
-                ws.cell(row, 2, f"{res.pct_match:.1f}% of set").font = Font(size=9)
+                ws.cell(row, 2, label).font = Font(size=9)
 
                 fill = PatternFill("solid", fgColor=_argb(color, alpha=0.55))
                 b0 = res.left_flank
                 b1 = res.left_flank + res.binding_len
-                for i, base in enumerate(res.consensus):
+                for i, base in enumerate(seq):
                     col = SEQ_COL0 + placed.x + i
                     cell = ws.cell(row, col, base)
                     cell.alignment = Alignment(horizontal="center")
@@ -102,7 +115,7 @@ def _build_sketch(ws: Worksheet, analysis: AnalysisResult, colors: dict[str, str
 
     # Column widths: roomy gutter, monospace-ish narrow base cells.
     ws.column_dimensions["A"].width = longest_name + 2
-    ws.column_dimensions["B"].width = len("100.0% of set") + 1
+    ws.column_dimensions["B"].width = longest_label + 1
     for col in range(SEQ_COL0, max_col + 1):
         ws.column_dimensions[get_column_letter(col)].width = 2.6
 

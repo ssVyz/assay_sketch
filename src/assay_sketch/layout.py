@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from statistics import median
 
-from .analysis import OligoResult, consensus_window
+from .analysis import OligoResult, build_representative, consensus_window
 from .io_utils import FastaRecord
 
 
@@ -145,9 +145,10 @@ def stretch_panel(
     """Extend every oligo in ``panel`` so its consensus spans the full panel.
 
     Each oligo keeps its binding column but its flanks grow (left and right) to
-    cover the panel's whole coordinate range, rebuilding the consensus from the
-    reference bases. Columns past a reference's ends render as ``-``. For a
-    single-oligo panel this reproduces the original window unchanged.
+    cover the panel's whole coordinate range, rebuilding both the consensus and
+    the representative-sequence windows from the reference bases. Columns past a
+    reference's ends render as ``-``. For a single-oligo panel this reproduces
+    the original window unchanged.
     """
     width = panel.width
     for p in panel.placed:
@@ -157,6 +158,9 @@ def stretch_panel(
         right = width - binding_col - res.binding_len
         res.consensus = consensus_window(
             res.oligo, references_by_name, res.match_start, left, right
+        )
+        res.representative_seq = build_representative(
+            res, references_by_name, left, right
         )
         res.left_flank = left
         p.x = 0

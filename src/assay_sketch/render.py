@@ -5,9 +5,12 @@ Layout mirrors the user's PowerPoint mock-up (``example_files/``):
 * The three oligo categories sit side by side as frames separated by dashed
   vertical rules, each with a title.
 * Each oligo is drawn as two monospaced lines: the highlighted oligo sequence
-  on top (a coloured box positioned over its binding site) and the per-oligo
-  reference consensus below it. A left gutter holds the oligo name and the
-  "% of set" coverage figure.
+  on top (a coloured box positioned over its binding site) and a per-oligo
+  template row below it. The template row is either the reference *consensus*
+  (flanks folded to IUPAC codes) or a single *representative* matching sequence
+  shown verbatim — see ``RenderOptions.sequence_display``. A left gutter holds
+  the oligo name and, depending on the mode, the "% of set" coverage figure or
+  the representative sequence's accession.
 * Reverse-primer oligos are searched/positioned on the forward strand but
   flagged with a ``◄`` marker and a "(rev)" tag.
 
@@ -44,6 +47,10 @@ DEFAULT_PALETTE = [
     "#D55E00", "#009E73", "#F0E442", "#925E9F", "#0072B2",
 ]
 
+# How each oligo's template row is displayed below its highlighted binding box.
+DISPLAY_CONSENSUS = "consensus"  # folded IUPAC amalgam across all matches (default)
+DISPLAY_REPRESENTATIVE = "representative"  # one real matching sequence, by accession
+
 
 @dataclass
 class RenderOptions:
@@ -52,6 +59,8 @@ class RenderOptions:
     show_uncovered: bool = True
     title: str = ""
     font_size: float = FONT_SIZE
+    # Template-sequence display mode (see the DISPLAY_* constants).
+    sequence_display: str = DISPLAY_CONSENSUS
 
 
 def assign_colors(analysis: AnalysisResult, overrides: dict[str, str]) -> dict[str, str]:
@@ -69,16 +78,29 @@ def assign_colors(analysis: AnalysisResult, overrides: dict[str, str]) -> dict[s
     return colors
 
 
-def _label_for(res) -> str:
+def _label_for(res, options: RenderOptions) -> str:
+    """Gutter label below an oligo: coverage %, or the representative accession."""
+    if options.sequence_display == DISPLAY_REPRESENTATIVE:
+        return res.representative_name
     return f"{res.pct_match:.1f}% of set"
 
 
-def _gutter_width(analysis: AnalysisResult) -> int:
-    widest = len("100.0% of set")
+def _seq_for(res, options: RenderOptions) -> str:
+    """Template row shown below an oligo: IUPAC consensus or one real sequence."""
+    if options.sequence_display == DISPLAY_REPRESENTATIVE:
+        return res.representative_seq
+    return res.consensus
+
+
+def _gutter_width(analysis: AnalysisResult, options: RenderOptions) -> int:
+    representative = options.sequence_display == DISPLAY_REPRESENTATIVE
+    widest = 0 if representative else len("100.0% of set")
     for cat in CATEGORIES:
         for res in analysis.categories[cat].results:
             name = res.oligo.name + (" ◄" if res.oligo.is_reverse else "")
             widest = max(widest, len(name))
+            if representative:
+                widest = max(widest, len(res.representative_name))
     return widest + GUTTER_PAD
 
 
@@ -115,7 +137,7 @@ def render_figure(
 ) -> "plt.Figure":
     options = options or RenderOptions()
     colors = assign_colors(analysis, options.colors)
-    gutter = _gutter_width(analysis)
+    gutter = _gutter_width(analysis, options)
     frames = _build_frames(analysis, max_gap)
 
     # Title (2 lines) + per-frame title (1) + uncovered note (1) + content.
@@ -192,10 +214,10 @@ def render_figure(
                 ax.text(binding_col, row, res.oligo.display_seq,
                         va="center", ha="left", **mono)
 
-                # --- bottom line: coverage label + consensus sequence ---
-                ax.text(frame_x, row + 1, _label_for(res), color="#222222",
+                # --- bottom line: row label + template sequence ---
+                ax.text(frame_x, row + 1, _label_for(res, options), color="#222222",
                         va="center", **mono)
-                ax.text(seq_x0 + placed.x, row + 1, res.consensus,
+                ax.text(seq_x0 + placed.x, row + 1, _seq_for(res, options),
                         color="#222222", va="center", ha="left", **mono)
 
                 row += 2

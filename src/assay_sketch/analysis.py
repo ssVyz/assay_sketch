@@ -63,6 +63,10 @@ class OligoResult:
     consensus: str = ""  # flanks = IUPAC consensus, binding = oligo display_seq
     binding_start: int = 0  # index of the oligo within `consensus`
     left_flank: int = 0  # actual left-flank length used
+    # Single-representative display window (same geometry as `consensus`): one
+    # real matching reference shown verbatim, labelled by its accession.
+    representative_name: str = ""  # accession of the chosen representative
+    representative_seq: str = ""  # that reference's bases over the display window
 
     @property
     def pct_match(self) -> float:
@@ -116,6 +120,56 @@ def consensus_window(
     left_str = "".join(collapse_bases(c) for c in left_cols)
     right_str = "".join(collapse_bases(c) for c in right_cols)
     return left_str + display + right_str
+
+
+def choose_representative(match_start: dict[str, int]) -> str:
+    """Pick one representative reference for the single-example display mode.
+
+    The first matching reference in input order — a stable, predictable choice
+    for a given reference set. Returns ``""`` when the oligo matches nothing.
+    """
+    return next(iter(match_start), "")
+
+
+def representative_window(
+    references_by_name: dict[str, FastaRecord],
+    ref_name: str,
+    start: int,
+    blen: int,
+    left: int,
+    right: int,
+) -> str:
+    """Verbatim bases of a single reference over the oligo's display window.
+
+    Unlike :func:`consensus_window` (which folds *all* matching references into
+    IUPAC codes), this shows one real matching sequence across the whole window
+    — flanks and binding region alike — so the binding columns are the concrete
+    bases that satisfy the oligo for ``ref_name``. Columns past the reference's
+    ends render as ``-`` (same convention as :func:`consensus_window`).
+    """
+    seq = references_by_name[ref_name].seq
+    return "".join(
+        seq[i] if 0 <= i < len(seq) else "-"
+        for i in range(start - left, start + blen + right)
+    )
+
+
+def build_representative(
+    res: "OligoResult",
+    references_by_name: dict[str, FastaRecord],
+    left: int,
+    right: int,
+) -> str:
+    """Representative-sequence window for ``res`` at the given flank widths.
+
+    Returns ``""`` when the oligo has no chosen representative (no matches).
+    """
+    name = res.representative_name
+    if not name:
+        return ""
+    return representative_window(
+        references_by_name, name, res.match_start[name], res.binding_len, left, right
+    )
 
 
 def build_consensus(
@@ -172,6 +226,11 @@ def analyze_category(
             res.consensus = consensus
             res.binding_start = binding_start
             res.left_flank = left
+            res.representative_name = choose_representative(first_starts)
+            right = len(consensus) - left - res.binding_len
+            res.representative_seq = build_representative(
+                res, references_by_name, left, right
+            )
         results.append(res)
         if on_oligo is not None:
             on_oligo()
