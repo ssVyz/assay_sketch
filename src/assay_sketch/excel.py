@@ -77,13 +77,14 @@ def _build_sketch(ws: Worksheet, analysis: AnalysisResult, colors: dict[str, str
         panels = layout_category(
             ca.results, max_gap=max_gap,
             references_by_name=analysis.references_by_name,
+            aligned=analysis.aligned,
         )
         for panel in panels:
             for placed in panel.placed:
                 res = placed.result
                 color = colors[res.oligo.name]
                 argb = "FF" + color.lstrip("#")
-                name = res.oligo.name + (" ◄" if res.oligo.is_reverse else "")
+                name = res.oligo.name + (" ◄" if res.is_reverse else "")
                 longest_name = max(longest_name, len(name))
 
                 if representative:
@@ -128,7 +129,7 @@ def _build_coverage(ws: Worksheet, analysis: AnalysisResult) -> None:
     for cat in CATEGORIES:
         ca = analysis.categories[cat]
         for r in ca.results:
-            name = r.oligo.name + (" (rev)" if r.oligo.is_reverse else "")
+            name = r.oligo.name + (" (rev)" if r.is_reverse else "")
             ws.cell(row, 1, CATEGORY_LABELS[cat])
             ws.cell(row, 2, name)
             ws.cell(row, 3, f"{r.n_match}/{r.n_total}")

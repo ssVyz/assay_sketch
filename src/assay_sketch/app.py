@@ -16,6 +16,7 @@ import streamlit as st
 from assay_sketch import __version__
 from assay_sketch.analysis import CATEGORIES, CATEGORY_LABELS, Oligo, run_analysis
 from assay_sketch.io_utils import (
+    enforce_alignment_width,
     parse_fasta_text,
     parse_reference_fasta,
     validate_oligos,
@@ -83,7 +84,25 @@ def main() -> None:
             )
 
     uploaded = st.file_uploader(
-        "Reference sequences (FASTA)", type=["fasta", "fa", "fna", "txt"]
+        "Reference sequences (FASTA)", type=["fasta", "fa", "fna", "txt", "aln"]
+    )
+    ref_mode = st.radio(
+        "Reference mode",
+        ["unaligned", "aligned"],
+        format_func=lambda m: {
+            "unaligned": "Unaligned references (perfect-match search)",
+            "aligned": "Aligned references / MSA (shared column coordinates)",
+        }[m],
+        horizontal=True,
+        help=(
+            "Unaligned: each reference is searched independently and oligos are "
+            "placed relative to one another only where they co-occur in the same "
+            "sequence. Aligned: upload a multiple-sequence alignment (all rows "
+            "the same length); every oligo's position maps to an alignment "
+            "column, so oligos matching different sequence subsets still share a "
+            "frame. In aligned mode both strands are searched and the matched "
+            "orientation is shown (the category only picks the frame)."
+        ),
     )
 
     # ---------------- Settings ----------------
@@ -138,6 +157,25 @@ def main() -> None:
         if not references:
             st.error("No sequences found in the uploaded reference file.")
             return
+
+        aligned = ref_mode == "aligned"
+        if aligned:
+            references, dropped, width = enforce_alignment_width(references)
+            if not references:
+                st.error("Could not determine a common alignment width.")
+                return
+            if dropped:
+                shown = ", ".join(dropped[:10]) + (" …" if len(dropped) > 10 else "")
+                st.warning(
+                    f"Alignment width = {width} columns. Dropped {len(dropped)} "
+                    f"sequence(s) not matching that length: {shown}"
+                )
+            else:
+                st.caption(
+                    f"Alignment width = {width} columns; "
+                    f"all {len(references)} sequences kept."
+                )
+
         progress = st.progress(0.0, text=f"Searching {len(references)} references…")
 
         def _on_progress(done: int, total: int) -> None:
@@ -146,7 +184,9 @@ def main() -> None:
                 frac, text=f"Searching {len(references)} references… ({done}/{total} oligos)"
             )
 
-        analysis = run_analysis(oligos, references, flank=flank, progress=_on_progress)
+        analysis = run_analysis(
+            oligos, references, flank=flank, progress=_on_progress, aligned=aligned
+        )
         progress.empty()
         st.session_state["analysis"] = analysis
         st.session_state["render_cfg"] = {
@@ -163,7 +203,10 @@ def main() -> None:
         return
 
     st.header("4 · Results")
-    st.write(f"Analysed **{analysis.n_references}** reference sequences.")
+    mode_note = " (aligned / column coordinates)" if analysis.aligned else ""
+    st.write(
+        f"Analysed **{analysis.n_references}** reference sequences{mode_note}."
+    )
 
     # Coverage summary.
     rows = []
@@ -172,7 +215,7 @@ def main() -> None:
         for r in ca.results:
             rows.append({
                 "Category": CATEGORY_LABELS[cat],
-                "Oligo": r.oligo.name + (" (rev)" if r.oligo.is_reverse else ""),
+                "Oligo": r.oligo.name + (" (rev)" if r.is_reverse else ""),
                 "Perfect match": f"{r.n_match}/{r.n_total}",
                 "% of set": f"{r.pct_match:.1f}%",
             })

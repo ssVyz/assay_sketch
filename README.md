@@ -39,6 +39,22 @@ This launches the Streamlit GUI in your browser.
 - **Layout.** Oligos that co-occur in references are aligned on a shared axis;
   oligos at distant loci are split into separate sub-panels.
 
+### Reference modes
+
+Pick a **Reference mode** in the app:
+
+- **Unaligned** (default) — each reference is searched independently and oligos
+  are positioned relative to one another only where they *co-occur* in the same
+  sequence. Oligos matching disjoint subsets of the set have no shared frame.
+- **Aligned (MSA)** — upload a multiple-sequence alignment (all rows the same
+  length; mismatched-length rows are dropped as a quality check). Each oligo's
+  binding site is mapped to its **alignment column**, so a single shared axis
+  relates *every* oligo — even lineage-specific primer variants that never
+  co-occur in one sequence are drawn at the same locus. Matching is run in
+  un-gapped space (gaps never break a perfect match), and **both strands are
+  searched**, so the displayed orientation (and the `◄`/`(rev)` marker) follows
+  the data; the category only selects the frame.
+
 ## Export
 
 Preview updates live in the app. Export as **PNG** (default), **SVG**, or

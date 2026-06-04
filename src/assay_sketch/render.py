@@ -97,7 +97,7 @@ def _gutter_width(analysis: AnalysisResult, options: RenderOptions) -> int:
     widest = 0 if representative else len("100.0% of set")
     for cat in CATEGORIES:
         for res in analysis.categories[cat].results:
-            name = res.oligo.name + (" ◄" if res.oligo.is_reverse else "")
+            name = res.oligo.name + (" ◄" if res.is_reverse else "")
             widest = max(widest, len(name))
             if representative:
                 widest = max(widest, len(res.representative_name))
@@ -119,6 +119,7 @@ def _build_frames(analysis: AnalysisResult, max_gap: int) -> list[_Frame]:
         panels = layout_category(
             results, max_gap=max_gap,
             references_by_name=analysis.references_by_name,
+            aligned=analysis.aligned,
         )
         seq_width = max((p.width for p in panels), default=1)
         n_lines = 0
@@ -198,7 +199,7 @@ def render_figure(
             for placed in panel.placed:
                 res = placed.result
                 color = colors[res.oligo.name]
-                is_rev = res.oligo.is_reverse
+                is_rev = res.is_reverse
 
                 # --- top line: oligo name + highlighted oligo box ---
                 name = res.oligo.name + (" ◄" if is_rev else "")
@@ -211,7 +212,7 @@ def render_figure(
                     edgecolor=color, linewidth=0.8,
                     linestyle="--" if is_rev else "solid",
                 ))
-                ax.text(binding_col, row, res.oligo.display_seq,
+                ax.text(binding_col, row, res.display_seq,
                         va="center", ha="left", **mono)
 
                 # --- bottom line: row label + template sequence ---

@@ -59,3 +59,24 @@ def parse_reference_fasta(data: bytes | str) -> list[FastaRecord]:
     for rec in SeqIO.parse(io.StringIO(data), "fasta"):
         records.append(FastaRecord(name=rec.id, seq=str(rec.seq).upper()))
     return records
+
+
+def enforce_alignment_width(
+    records: list[FastaRecord],
+) -> tuple[list[FastaRecord], list[str], int]:
+    """Quality-control an aligned FASTA: keep only the modal-length sequences.
+
+    A real alignment has every row the same length. The most common length is
+    taken as the alignment width; any record of a different length is dropped
+    (sequences truncated, mis-pasted, or not actually part of the alignment).
+
+    Returns ``(kept, dropped_names, width)``.
+    """
+    if not records:
+        return [], [], 0
+    from collections import Counter
+
+    width = Counter(len(r.seq) for r in records).most_common(1)[0][0]
+    kept = [r for r in records if len(r.seq) == width]
+    dropped = [r.name for r in records if len(r.seq) != width]
+    return kept, dropped, width

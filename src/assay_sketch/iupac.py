@@ -48,6 +48,26 @@ def reverse_complement(seq: str) -> str:
     return seq.translate(_COMPLEMENT)[::-1]
 
 
+# Characters treated as alignment gaps when reading an aligned FASTA.
+GAP_CHARS = frozenset("-.")
+
+
+def degap(seq: str) -> tuple[str, list[int]]:
+    """Strip alignment gaps, returning the ungapped sequence and a column map.
+
+    The second value maps each ungapped base index to its column in the original
+    aligned ``seq``, so a match found in the ungapped sequence can be placed back
+    on the shared alignment coordinate. Gap characters are ``-`` and ``.``.
+    """
+    bases: list[str] = []
+    col_of: list[int] = []
+    for col, ch in enumerate(seq):
+        if ch not in GAP_CHARS:
+            bases.append(ch)
+            col_of.append(col)
+    return "".join(bases), col_of
+
+
 def collapse_bases(bases: set[str]) -> str:
     """Collapse a set of observed canonical bases into a single IUPAC code.
 
